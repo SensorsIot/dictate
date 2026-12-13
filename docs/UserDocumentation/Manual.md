@@ -475,6 +475,9 @@ Either environment's Python works for this command. To switch services, edit
 
 The service writes to `~/Library/Logs/dictate/speech-server.log`; a
 configuration error shows there, and the agent keeps retrying until it is
-fixed. A LaunchAgent runs only while you are logged in, so a Mac that serves
-other PCs should log in automatically after a restart
-(**System Settings → Users & Groups → Automatically log in as**).
+fixed. A LaunchAgent runs only while you are logged in: after a restart, the
+service is unavailable to the PCs until someone logs in on the Mac. With
+FileVault off, **System Settings → Users & Groups → Automatically log in as**
+does this by itself. With FileVault on, macOS does not log in automatically;
+log in by hand after a restart, or restart with `sudo fdesetup authrestart`,
+which unlocks the disk once for that planned restart.
