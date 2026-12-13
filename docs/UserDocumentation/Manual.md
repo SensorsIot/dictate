@@ -360,7 +360,7 @@ The service keeps one model loaded and rejects mismatched requests.
 
 The service runs one recognition at a time. Requests that arrive while it is
 busy wait in a queue and are answered in arrival order, so several Dictate
-clients can share one service.
+clients can share one service. The Parakeet service below queues the same way.
 
 If Dictate cannot reach the service, start it and check that `LocalWhisperPort`
 matches. On a timeout, try a smaller model or raise
@@ -423,6 +423,19 @@ ssh -N -L 8178:127.0.0.1:8178 user@mac-address
 ```
 
 `curl http://127.0.0.1:8178/health` on the PC shows which model is answering.
+
 The Mac answers one recognition at a time and queues the rest, so the more PCs
-dictate at the same moment, the longer the last one waits; with Parakeet this
-stays well below a second per utterance.
+dictate at the same moment, the longer the last one waits. Measured on the
+Mac mini M4 with three identical requests sent at the same moment:
+
+| Service | Utterance | First answer | Second | Third |
+|---|---|---|---|---|
+| Parakeet | 13 s | 0.35 s | 0.73 s | 1.08 s |
+| Whisper `turbo`, `--device mps` | 4.6 s | 3.2 s | 6.4 s | 9.7 s |
+| Whisper `turbo`, `--device cpu` | 4.6 s | 8.3 s | 16.7 s | 25.0 s |
+
+Whisper's time hardly depends on the utterance's length, because it always
+processes a 30-second window; Parakeet's grows with it.
+
+Every PC's `LocalWhisperTimeoutSeconds` (default 60 s) has to cover its wait
+in the queue as well as its own recognition.
