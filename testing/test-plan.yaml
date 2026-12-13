@@ -1009,8 +1009,8 @@ tests:
     scenario: standard
     tier: desktop
     verifies: [FR-10.12, FR-10.10]
-    status: designed
-    last_result: never_run
+    status: implemented
+    last_result: pass        # CI build 49168542130, 2026-12-13: Windows PC through SSH tunnel to the Mac mini M4 LaunchAgent; German and English correct, reported as very fast; one PC only, so queueing and the Whisper comparison were not exercised
     note: Mac runs parakeet_server.py; the PC reaches it through an SSH tunnel; dictate with parakeet-tdt-0.6b-v3; speak German and English, compare text and latency with Whisper turbo.
 
   - id: DT-INSTALL
