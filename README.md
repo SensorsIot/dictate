@@ -139,6 +139,12 @@ model loaded. Restart it and dictate after changing models. See
 [local Whisper setup](docs/UserDocumentation/Manual.md#7-local-whisper-speech-to-text)
 for installation, GPU requirements, and startup commands.
 
+On a Mac with Apple Silicon, a second service runs NVIDIA's Parakeet model
+(`parakeet-tdt-0.6b-v3`) instead of Whisper and answers in a fraction of a
+second. One Mac can serve several PCs through an SSH tunnel; see
+[Parakeet on a Mac](docs/UserDocumentation/Manual.md#parakeet-on-a-mac) and
+[Share one Mac service with other PCs](docs/UserDocumentation/Manual.md#share-one-mac-service-with-other-pcs).
+
 For another Windows PC or laptop, use the
 [general installation guide](docs/UserDocumentation/Windows-Installation.md)
 and [Windows installer](local-whisper/install-windows.ps1). It supports CPU/GPU

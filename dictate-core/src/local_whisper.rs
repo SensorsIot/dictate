@@ -25,6 +25,8 @@ pub const MODELS: &[&str] = &[
     "large-v2",
     "large-v3",
     "turbo",
+    // Served by local-whisper/parakeet_server.py (FR-10.12).
+    "parakeet-tdt-0.6b-v3",
 ];
 
 pub struct LocalWhisperTranscriber {

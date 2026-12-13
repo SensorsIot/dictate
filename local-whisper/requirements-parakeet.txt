@@ -1,0 +1,4 @@
+# Parakeet service (parakeet_server.py): Apple Silicon only, Python 3.10 or newer.
+# 0.8 is the version whose beam decoding FR-10.12 describes; recheck before widening.
+parakeet-mlx>=0.8.1,<0.9
+json5>=0.9,<1

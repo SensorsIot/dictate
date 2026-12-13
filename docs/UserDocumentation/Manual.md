@@ -289,6 +289,7 @@ Edit `%APPDATA%\dictate\config.json` (or the Mac configuration file):
 | `large-v1`, `large-v2`, `large-v3` | Full large models, requiring more memory and processing |
 | `turbo` | Optimized large-v3 model; default for local speech-to-text |
 | `tiny.en`, `base.en`, `small.en`, `medium.en` | English-only variants; use multilingual models for German |
+| `parakeet-tdt-0.6b-v3` | NVIDIA Parakeet, served by the Parakeet service on a Mac with Apple Silicon (below) |
 
 `turbo` is a reasonable starting point for an RTX 2070 SUPER with 8 GB VRAM.
 The service uses `int8_float16` on NVIDIA GPUs to reduce memory consumption.
@@ -330,7 +331,9 @@ The service discovers NVIDIA pip DLLs automatically without changing the
 system `PATH`. CTranslate2 4.9 bundles cuDNN; versions without it still need
 cuDNN 9 installed separately.
 The NVIDIA display driver alone does not supply these runtime libraries.
-CPU execution is available without CUDA. Macs use the CPU backend.
+CPU execution is available without CUDA. On a Mac with Apple Silicon, start
+the service with `--device mps` to run recognition on the Apple GPU (float16);
+CTranslate2 labels this backend experimental. `--device auto` never selects it.
 
 ### Start and change models
 
@@ -355,9 +358,71 @@ For example, to switch to `small`, edit `TranscriptionModel` to `small`, stop
 the service with Ctrl+C, start it again, wait for `Ready`, and restart Dictate.
 The service keeps one model loaded and rejects mismatched requests.
 
+The service runs one recognition at a time. Requests that arrive while it is
+busy wait in a queue and are answered in arrival order, so several Dictate
+clients can share one service.
+
 If Dictate cannot reach the service, start it and check that `LocalWhisperPort`
 matches. On a timeout, try a smaller model or raise
-`LocalWhisperTimeoutSeconds`. On startup or GPU errors, check the service's
+`LocalWhisperTimeoutSeconds`; it covers the wait in the queue as well as the
+recognition. On startup or GPU errors, check the service's
 terminal and verify the CUDA libraries and available GPU memory. Quitting
 Dictate leaves the independently started service running; stop the service to
 release its model memory.
+
+### Parakeet on a Mac
+
+`local-whisper/parakeet_server.py` serves NVIDIA's Parakeet TDT 0.6B v3 model
+through [parakeet-mlx](https://github.com/senstella/parakeet-mlx) on the GPU of
+a Mac with Apple Silicon. It answers dictate exactly like the Whisper service,
+on the same `LocalWhisperPort`, so you run one or the other — never both. The
+model in the service's configuration decides which one starts: Parakeet refuses
+a Whisper model and the Whisper service refuses Parakeet.
+
+It needs Python 3.10 or newer. macOS ships 3.9, so install
+[uv](https://docs.astral.sh/uv/), which brings its own Python. From the
+repository folder:
+
+```bash
+uv venv --python 3.12 .venv-parakeet
+VIRTUAL_ENV=.venv-parakeet uv pip install -r local-whisper/requirements-parakeet.txt
+.venv-parakeet/bin/python local-whisper/parakeet_server.py --config "path/to/config.json"
+```
+
+with `"TranscriptionModel": "parakeet-tdt-0.6b-v3"` in that configuration. The
+first start downloads about 2 GB.
+
+Parakeet detects German or English by itself, adds punctuation and capitals,
+and does not depend on Whisper's 30-second window, so a short utterance is
+answered in a fraction of a second. Two Whisper settings do nothing here:
+a pinned `Language` (Parakeet always detects the language) and `Vocabulary`
+(the service cannot apply it, so technical terms are not steered).
+
+Measured on a Mac mini M4 (16 GB) with five synthetic German and English
+utterances of 2–13 s: Parakeet answered in 0.2–0.3 s, Whisper `turbo` with
+`--device mps` in 3.2–3.5 s and with `--device cpu` in about 9 s. Parakeet made
+fewer mistakes on product names ("Home Assistant", "LoRa"); both wrote
+"radio sound" for "radiosonde".
+
+### Share one Mac service with other PCs
+
+The services listen on `127.0.0.1` only, and dictate only calls `127.0.0.1`.
+To use one Mac as the speech-to-text server for several PCs, each PC forwards
+its local port to the Mac over SSH, which also authenticates the PC and
+encrypts the audio on the network.
+
+On the Mac, enable **System Settings → General → Sharing → Remote Login**,
+start one of the two services, and keep the Mac awake while it runs (for
+example by starting the service through `caffeinate -s -i`).
+
+On each PC, set `TranscriptionModel` to the model the Mac serves, then keep
+this tunnel open while dictating (replace the user and address with the Mac's):
+
+```powershell
+ssh -N -L 8178:127.0.0.1:8178 user@mac-address
+```
+
+`curl http://127.0.0.1:8178/health` on the PC shows which model is answering.
+The Mac answers one recognition at a time and queues the rest, so the more PCs
+dictate at the same moment, the longer the last one waits; with Parakeet this
+stays well below a second per utterance.

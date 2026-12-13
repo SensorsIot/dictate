@@ -16,3 +16,4 @@ scratch/
 # Optional local Whisper runtime
 .venv-whisper/
 __pycache__/
+.venv-parakeet/

@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
-from server import MODELS, load_windows_cuda_runtime
+from server import COMPUTE_TYPES, MODELS, load_windows_cuda_runtime
 
 
 def update_config(config, model, port, hotkey):
@@ -44,7 +44,7 @@ def main():
         raise ValueError('Dictate configuration must be an object.')
     handles = load_windows_cuda_runtime()
     from faster_whisper import WhisperModel
-    compute_type = 'int8_float16' if args.device == 'cuda' else 'int8'
+    compute_type = COMPUTE_TYPES[args.device]
     print(f'Downloading/loading {args.model} on {args.device} ({compute_type})...', flush=True)
     engine = WhisperModel(args.model, device=args.device, compute_type=compute_type)
     print('Model loaded successfully.', flush=True)

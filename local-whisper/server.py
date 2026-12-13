@@ -9,6 +9,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import queue
 import sys
 import sysconfig
 import threading
@@ -36,6 +37,16 @@ def load_windows_cuda_runtime():
     return handles
 
 
+COMPUTE_TYPES = {"cpu": "int8", "cuda": "int8_float16", "mps": "float16"}
+
+
+def engine_options(device, compute_type, cuda_device_count):
+    """Resolve --device and --compute-type into the engine's device and compute type."""
+    if device == "auto":
+        device = "cuda" if cuda_device_count > 0 else "cpu"
+    return device, compute_type or COMPUTE_TYPES[device]
+
+
 def default_config_path():
     if sys.platform == "win32":
         return Path(os.environ["APPDATA"]) / "dictate" / "config.json"
@@ -44,7 +55,8 @@ def default_config_path():
     return Path.home() / ".config/dictate/config.json"
 
 
-def settings(entries):
+def settings(entries, models=MODELS, default="turbo"):
+    """Read the model and port a service needs; models and default belong to that service."""
     if not isinstance(entries, dict):
         raise ValueError("Expected a config object.")
     entries = {key.lower(): value for key, value in entries.items()}
@@ -52,9 +64,9 @@ def settings(entries):
         raise ValueError("Set TranscriptionProvider to LocalWhisper in config.json first.")
     model = entries.get("transcriptionmodel")
     if model is None or (isinstance(model, str) and not model.strip()):
-        model = "turbo"
-    if not isinstance(model, str) or model.strip() not in MODELS:
-        raise ValueError("TranscriptionModel must be one of: " + ", ".join(MODELS))
+        model = default
+    if not isinstance(model, str) or model.strip() not in models:
+        raise ValueError("TranscriptionModel must be one of: " + ", ".join(models))
     port = entries.get("localwhisperport", 8178)
     if isinstance(port, bool) or not isinstance(port, (int, float)) or int(port) != port or not 1 <= port <= 65535:
         raise ValueError("LocalWhisperPort must be an integer between 1 and 65535.")
@@ -86,9 +98,69 @@ def parse_form(content_type, body):
     return fields
 
 
-def make_server(model_name, engine, port):
-    inference_lock = threading.Lock()
+class Job:
+    """One queued recognition: the request's form fields in, its HTTP reply out."""
 
+    def __init__(self, fields):
+        self.fields = fields
+        self.done = threading.Event()
+        self.status = None
+        self.body = None
+
+
+def whisper_recognizer(engine):
+    """Turn a faster-whisper engine into the service's recognize(fields) -> (status, body)."""
+
+    def recognize(fields):
+        try:
+            segments, info = engine.transcribe(
+                io.BytesIO(fields["file"]),
+                language=fields.get("language"),
+                task="transcribe",
+                initial_prompt=fields.get("prompt"),
+                beam_size=5,
+                vad_filter=True,
+                condition_on_previous_text=False,
+            )
+            # faster-whisper performs recognition while iterating the generator.
+            text = "".join(segment.text for segment in segments).strip()
+            return 200, {"text": text, "language": info.language}
+        except Exception:
+            # Engine error messages may carry input data. Keep content out of logs.
+            print("Local transcription failed. Check GPU memory, CUDA libraries and the audio input.", file=sys.stderr)
+            return 500, {"error": "Local transcription failed. Check GPU memory and runtime installation."}
+
+    return recognize
+
+
+class RecognitionServer(ThreadingHTTPServer):
+    """Accepts requests concurrently; one worker runs recognitions in arrival order."""
+
+    daemon_threads = True
+
+    def __init__(self, address, handler, recognize):
+        # A failed bind calls server_close() from inside TCPServer.__init__,
+        # so the worker it stops must already exist.
+        self.jobs = queue.Queue()
+        self.worker = threading.Thread(target=self.work, args=(recognize,), daemon=True)
+        self.worker.start()
+        super().__init__(address, handler)
+
+    def work(self, recognize):
+        while True:
+            job = self.jobs.get()
+            if job is None:
+                return
+            job.status, job.body = recognize(job.fields)
+            job.done.set()
+
+    def server_close(self):
+        super().server_close()
+        self.jobs.put(None)
+        self.worker.join()
+
+
+def make_server(model_name, recognize, port):
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
             super().setup()
@@ -138,38 +210,18 @@ def make_server(model_name, engine, port):
             if fields.get("model") != model_name:
                 self.reply(400, {"error": "Model mismatch. Restart the local service and dictate after editing config.json."})
                 return
-            if not inference_lock.acquire(blocking=False):
-                self.reply(503, {"error": "Local Whisper is still processing. Wait, then dictate again."})
-                return
-            try:
-                segments, info = engine.transcribe(
-                    io.BytesIO(fields["file"]),
-                    language=fields.get("language"),
-                    task="transcribe",
-                    initial_prompt=fields.get("prompt"),
-                    beam_size=5,
-                    vad_filter=True,
-                    condition_on_previous_text=False,
-                )
-                # faster-whisper performs recognition while iterating the generator.
-                text = "".join(segment.text for segment in segments).strip()
-                self.reply(200, {"text": text, "language": info.language})
-            except Exception:
-                # Engine error messages may carry input data. Keep content out of logs.
-                print("Local transcription failed. Check GPU memory, CUDA libraries and the audio input.", file=sys.stderr)
-                self.reply(500, {"error": "Local transcription failed. Check GPU memory and runtime installation."})
-            finally:
-                inference_lock.release()
+            job = Job(fields)
+            self.server.jobs.put(job)
+            job.done.wait()
+            self.reply(job.status, job.body)
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    server.daemon_threads = True
-    return server
+    return RecognitionServer(("127.0.0.1", port), Handler, recognize)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=default_config_path())
-    parser.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
+    parser.add_argument("--device", choices=("auto", "cuda", "cpu", "mps"), default="auto")
     parser.add_argument("--compute-type", choices=("int8", "int8_float16", "float16", "float32"))
     parser.add_argument("--offline", action="store_true", help="Use cached model files only; no downloads.")
     args = parser.parse_args()
@@ -180,14 +232,11 @@ def main():
         from faster_whisper import WhisperModel
 
         model, port = settings(json5.loads(args.config.read_text(encoding="utf-8-sig")))
-        device = args.device
-        if device == "auto":
-            device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
-        compute_type = args.compute_type or ("int8_float16" if device == "cuda" else "int8")
+        device, compute_type = engine_options(args.device, args.compute_type, ctranslate2.get_cuda_device_count())
         logging.getLogger("faster_whisper").setLevel(logging.ERROR)
         print(f"Loading Whisper {model} on {device} ({compute_type})...", flush=True)
         engine = WhisperModel(model, device=device, compute_type=compute_type, local_files_only=args.offline)
-        with make_server(model, engine, port) as server:
+        with make_server(model, whisper_recognizer(engine), port) as server:
             print(f"Ready: http://127.0.0.1:{port} — model {model}. Keep this process running.", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:

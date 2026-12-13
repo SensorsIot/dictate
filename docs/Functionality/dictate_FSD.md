@@ -647,6 +647,54 @@ internet. The service is started separately and requires its own model runtime.
 > responses are errors. *Tier:* host (H-29); Python service contract (H-30).
 > GPU recognition accuracy and latency require desktop verification (DT-LOCAL).
 
+**FR-10.10** [Must] `[user]` The local service shall run one recognition at a
+time and queue every valid request that arrives while it is busy. Queued
+requests are processed in arrival order, and each is answered with its own
+transcript when its recognition finishes; a busy service never rejects a
+request. The client's `LocalWhisperTimeoutSeconds` covers both the wait in the
+queue and the recognition.
+
+> **VC** — *Pre:* a fake engine held inside its first recognition. *Stimulus:*
+> submit a second and a third valid request while the first is held, then
+> release it. *Expect:* every request is answered 200 with its own text;
+> recognitions run one at a time in arrival order. *Must not:* a 503 or any
+> other rejection because the service is busy. *Tier:* Python service contract
+> (H-30).
+
+**FR-10.11** [Must] `[user]` The local service's `--device` shall select where
+recognition runs: `cpu`, `cuda` (NVIDIA GPU), `mps` (Apple GPU through
+CTranslate2's experimental Metal backend), or `auto` (default), which selects
+`cuda` when an NVIDIA GPU is present and `cpu` otherwise. Without
+`--compute-type`, the compute type follows the device: `int8` on `cpu`,
+`int8_float16` on `cuda`, `float16` on `mps`.
+
+> **VC** — *Pre:* none. *Stimulus:* resolve each device choice, with and
+> without an NVIDIA GPU present, with and without an explicit compute type.
+> *Expect:* the device and compute type above; an explicit compute type is kept.
+> *Must not:* `auto` selecting `mps`. *Tier:* Python service contract (H-30).
+
+**FR-10.12** [Must] `[user]` `TranscriptionModel: parakeet-tdt-0.6b-v3` shall
+select NVIDIA's Parakeet TDT 0.6B v3 model, served by a second local service,
+`local-whisper/parakeet_server.py`, which runs on Apple Silicon through MLX
+(`parakeet-mlx`). It answers the same HTTP contract as the Whisper service
+(FR-10.9) and queues the same way (FR-10.10). Either service is run, not both:
+each listens on `LocalWhisperPort`, and the clients' `TranscriptionModel` must
+match the model of the one that is running. The service decodes the
+16 kHz mono 16-bit WAV that dictate sends in memory and rejects any other audio
+format as an invalid request. Parakeet detects the language itself: a pinned
+`Language` is accepted and has no effect, and the reply's `language` is null.
+`Vocabulary` is accepted and not applied: `parakeet-mlx` 0.8 applies word
+boosting only with beam decoding, and its beam decoding drops the final words
+of an utterance, so the service decodes greedily.
+
+> **VC** — *Pre:* a fake recognizer. *Stimulus:* submit a 16 kHz mono 16-bit
+> WAV, a WAV at another sample rate, a stereo WAV and bytes that are not a WAV.
+> *Expect:* the valid WAV's samples reach the recognizer unchanged and its text
+> returns with a null language; the others are rejected with 400 and never reach
+> the recognizer; a request naming a Whisper model is a model mismatch.
+> *Tier:* Python service contract (H-33). Recognition quality and latency with a
+> real voice require desktop verification (DT-PARAKEET).
+
 ## 11. Cleanup
 
 **FR-11.14** [Must] `[derived]` `CleanupProvider: None` shall deliver the

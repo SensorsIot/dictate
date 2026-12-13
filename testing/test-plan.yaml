@@ -919,15 +919,15 @@ tests:
     evidence: Local Windows run, 2026-11-16; workspace Rust tests and Python unittest pass.
 
   - id: H-30
-    name: Local service model selection and in-memory recognition contract
+    name: Local service model selection, queueing and in-memory recognition contract
     kind: integration
     scenario: standard and negative
     tier: host
     file: local-whisper/test_server.py
-    verifies: [FR-10.9, FR-17.1]
+    verifies: [FR-10.9, FR-10.10, FR-10.11, FR-17.1]
     status: implemented
     last_result: pass
-    evidence: Local Windows run, 2026-11-16; workspace Rust tests and Python unittest pass.
+    evidence: Mac mini M4, 2026-12-13; Python 3.9 and 3.12 unittest pass.
     note: Python unittest with a fake recognition engine; no model download.
 
   - id: DT-LOCAL
@@ -967,6 +967,28 @@ tests:
     last_result: pass
     evidence: Windows development PC and HB9BLA normal-user installation, 2026-11-16; all nine Python tests pass.
     note: Existing hotkey/microphone/vocabulary and logging preference survive; case-insensitive cloud keys are replaced; explicit Caps Lock and Windows-key profiles preserve correct tap/suppression behavior.
+
+  - id: H-33
+    name: Parakeet service decodes dictate's WAV in memory and answers the shared contract
+    kind: integration
+    scenario: standard and negative
+    tier: host
+    file: local-whisper/test_parakeet_server.py
+    verifies: [FR-10.12, FR-17.1]
+    status: implemented
+    last_result: pass
+    evidence: Mac mini M4, 2026-12-13; Python 3.9 and 3.12 unittest pass.
+    note: Python unittest with a fake recognizer; no MLX, no model download.
+
+  - id: DT-PARAKEET
+    name: Parakeet dictation from a PC through the Mac service
+    kind: integration
+    scenario: standard
+    tier: desktop
+    verifies: [FR-10.12, FR-10.10]
+    status: designed
+    last_result: never_run
+    note: Mac runs parakeet_server.py; the PC reaches it through an SSH tunnel; dictate with parakeet-tdt-0.6b-v3; speak German and English, compare text and latency with Whisper turbo.
 
   - id: DT-INSTALL
     name: General Windows installer and CPU logon service
