@@ -411,9 +411,8 @@ To use one Mac as the speech-to-text server for several PCs, each PC forwards
 its local port to the Mac over SSH, which also authenticates the PC and
 encrypts the audio on the network.
 
-On the Mac, enable **System Settings → General → Sharing → Remote Login**,
-start one of the two services, and keep the Mac awake while it runs (for
-example by starting the service through `caffeinate -s -i`).
+On the Mac, enable **System Settings → General → Sharing → Remote Login** and
+run the service as a LaunchAgent (next section).
 
 On each PC, set `TranscriptionModel` to the model the Mac serves, then keep
 this tunnel open while dictating (replace the user and address with the Mac's):
@@ -439,3 +438,43 @@ processes a 30-second window; Parakeet's grows with it.
 
 Every PC's `LocalWhisperTimeoutSeconds` (default 60 s) has to cover its wait
 in the queue as well as its own recognition.
+
+### Start the Mac service at login
+
+`local-whisper/macos_service.py` installs the service as a LaunchAgent of your
+user. It starts at login, starts again whenever it exits, and keeps the Mac
+from sleeping while it runs. Its configuration lives in
+`~/Library/Application Support/dictate-speech-server/config.json`, separate
+from dictate's own:
+
+```json
+{
+  "TranscriptionProvider": "LocalWhisper",
+  "TranscriptionModel": "parakeet-tdt-0.6b-v3",
+  "LocalWhisperPort": 8178
+}
+```
+
+`TranscriptionModel` picks the service: `parakeet-tdt-0.6b-v3` runs Parakeet
+from `.venv-parakeet`, a Whisper model such as `turbo` runs the Whisper service
+on the Apple GPU from `.venv-whisper`. Install the environment that model needs
+first (above), then, from the repository folder:
+
+```bash
+.venv-parakeet/bin/python local-whisper/macos_service.py install
+```
+
+Either environment's Python works for this command. To switch services, edit
+`TranscriptionModel` and restart the agent with
+`launchctl kickstart -k gui/$(id -u)/dictate.speech-server`, then change
+`TranscriptionModel` on the PCs to match. To remove the agent:
+
+```bash
+.venv-parakeet/bin/python local-whisper/macos_service.py uninstall
+```
+
+The service writes to `~/Library/Logs/dictate/speech-server.log`; a
+configuration error shows there, and the agent keeps retrying until it is
+fixed. A LaunchAgent runs only while you are logged in, so a Mac that serves
+other PCs should log in automatically after a restart
+(**System Settings → Users & Groups → Automatically log in as**).

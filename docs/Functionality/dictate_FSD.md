@@ -913,6 +913,25 @@ depending on a particular manufacturer or machine name.
 > upgrade. Configuration preservation is checked by H-32; desktop installation
 > by DT-INSTALL.
 
+**FR-16.5** [Must] `[user]` `local-whisper/macos_service.py install` shall
+install the local speech-to-text service on a Mac as a LaunchAgent of the
+current user, which starts it at login and starts it again whenever it exits.
+The service configuration's `TranscriptionModel` decides which service runs:
+`parakeet-tdt-0.6b-v3` runs the Parakeet service (FR-10.12), a Whisper model
+runs the Whisper service with `--device mps` (FR-10.11). The Whisper service
+runs from the repository's `.venv-whisper`, the Parakeet service from
+`.venv-parakeet`. While the service runs, the Mac does not go to sleep. Its
+output goes to `~/Library/Logs/dictate/speech-server.log`. Installing again
+replaces the agent; `macos_service.py uninstall` stops and removes it. Neither
+changes dictate's own configuration.
+
+> **VC** — *Pre:* none. *Stimulus:* resolve the service command for a Parakeet
+> and a Whisper configuration; generate the agent definition. *Expect:* the
+> matching service, environment and arguments; the agent starts at load, is
+> kept alive, and logs to the documented file; an unknown model is refused.
+> *Tier:* host (H-34). Login start, restart after the service exits, and sleep
+> prevention on the Mac: desktop (DT-MAC-SERVICE).
+
 ## 17. Retention
 
 **FR-17.1** [Must] `[user]` No audio and no transcript shall be written to

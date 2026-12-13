@@ -980,6 +980,29 @@ tests:
     evidence: Mac mini M4, 2026-12-13; Python 3.9 and 3.12 unittest pass.
     note: Python unittest with a fake recognizer; no MLX, no model download.
 
+  - id: H-34
+    name: Mac LaunchAgent selects the configured service and is defined to start and stay alive
+    kind: unit
+    scenario: standard and negative
+    tier: host
+    file: local-whisper/test_macos_service.py
+    verifies: [FR-16.5]
+    status: implemented
+    last_result: pass
+    evidence: Mac mini M4, 2026-12-13; Python 3.9 and 3.12 unittest pass.
+    note: Python unittest; no launchctl call, no model.
+
+  - id: DT-MAC-SERVICE
+    name: Mac speech-to-text LaunchAgent at login
+    kind: integration
+    scenario: standard
+    tier: desktop
+    verifies: [FR-16.5]
+    status: designed
+    last_result: never_run
+    evidence: Mac mini M4, 2026-12-13 — install, health with the configured model, restart after kill and after launchctl kickstart, and caffeinate asserting for the service PID observed; login start not yet run.
+    note: Install the agent; health answers with the configured model; kill the service process and see it restarted; log out and in; pmset -g assertions shows caffeinate while it runs; uninstall stops it.
+
   - id: DT-PARAKEET
     name: Parakeet dictation from a PC through the Mac service
     kind: integration
